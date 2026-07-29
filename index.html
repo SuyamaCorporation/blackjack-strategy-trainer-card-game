@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ブラックジャック 基本戦略トレーナー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+.card { display:inline-block; width:52px; height:76px; border-radius:6px; border:2px solid #aaa; background:white; font-size:1.1rem; font-weight:bold; line-height:1; padding:4px; cursor:default; user-select:none; }
+.card-red { color:#dc2626; }
+.card-black { color:#111; }
+.card-back { background: linear-gradient(135deg,#1e40af,#7c3aed); color:white; display:flex;align-items:center;justify-content:center; font-size:1.5rem; }
+</style>
+</head>
+<body class="bg-green-900 text-white min-h-screen p-4">
+<div class="max-w-2xl mx-auto">
+  <h1 class="text-2xl font-bold text-center mb-1">🃏 ブラックジャック 基本戦略トレーナー</h1>
+  <p class="text-green-300 text-sm text-center mb-4">教育目的のカード戦略学習ツール（賭け金なし）</p>
+
+  <div class="flex gap-4 justify-center mb-4 text-sm">
+    <div class="bg-black bg-opacity-30 rounded px-3 py-1">正解: <span id="correct" class="text-green-300 font-bold">0</span></div>
+    <div class="bg-black bg-opacity-30 rounded px-3 py-1">不正解: <span id="wrong" class="text-red-300 font-bold">0</span></div>
+    <div class="bg-black bg-opacity-30 rounded px-3 py-1">正答率: <span id="accuracy" class="text-yellow-300 font-bold">-</span></div>
+    <select id="difficulty" class="bg-gray-700 rounded px-2 py-1" aria-label="難易度を選択">
+      <option value="easy">易: Hit/Stand のみ</option>
+      <option value="normal" selected>中: Double含む</option>
+      <option value="hard">難: Split含む</option>
+    </select>
+  </div>
+
+  <div class="bg-green-800 rounded-xl p-4 mb-4">
+    <div class="mb-4">
+      <p class="text-sm text-green-300 mb-1">ディーラー（表向きカード）:</p>
+      <div id="dealerCards" class="flex gap-2 min-h-20 items-center flex-wrap"></div>
+    </div>
+    <hr class="border-green-600 mb-4">
+    <div>
+      <p class="text-sm text-green-300 mb-1">あなたの手札（合計: <span id="playerTotal" class="text-white font-bold">0</span>）:</p>
+      <div id="playerCards" class="flex gap-2 min-h-20 items-center flex-wrap"></div>
+    </div>
+  </div>
+
+  <div id="actionArea" class="bg-black bg-opacity-40 rounded-lg p-4 mb-4">
+    <p class="text-center text-sm text-gray-300 mb-3">最適な行動はどれですか？</p>
+    <div class="flex gap-2 flex-wrap justify-center" id="actionBtns">
+      <button class="action-btn bg-blue-600 hover:bg-blue-700 px-6 py-3 rounded-lg font-bold transition" data-action="hit" aria-label="ヒット">ヒット (Hit)</button>
+      <button class="action-btn bg-red-700 hover:bg-red-800 px-6 py-3 rounded-lg font-bold transition" data-action="stand" aria-label="スタンド">スタンド (Stand)</button>
+      <button class="action-btn bg-yellow-600 hover:bg-yellow-700 px-6 py-3 rounded-lg font-bold transition" data-action="double" aria-label="ダブルダウン">ダブル (Double)</button>
+      <button class="action-btn bg-purple-600 hover:bg-purple-700 px-6 py-3 rounded-lg font-bold transition" data-action="split" aria-label="スプリット">スプリット (Split)</button>
+    </div>
+  </div>
+
+  <div id="resultArea" class="hidden bg-gray-800 rounded-lg p-4 mb-4">
+    <div id="resultMsg" class="text-xl font-bold text-center mb-2"></div>
+    <div id="strategyExplain" class="text-sm text-gray-300 text-center mb-3"></div>
+    <button id="nextBtn" class="w-full bg-green-600 hover:bg-green-700 py-2 rounded font-semibold transition" aria-label="次の問題へ">次の問題へ →</button>
+  </div>
+
+  <div class="bg-black bg-opacity-20 rounded-lg p-3">
+    <h3 class="text-sm font-semibold text-yellow-300 mb-2">📚 基本戦略の要点</h3>
+    <div class="grid grid-cols-2 gap-2 text-xs text-gray-300">
+      <div>• 合計17以上 → スタンド</div>
+      <div>• 合計11 → ダブルダウン推奨</div>
+      <div>• 合計8以下 → ヒット</div>
+      <div>• A-A, 8-8 → スプリット推奨</div>
+      <div>• ディーラー7以上はバスト少ない</div>
+      <div>• ディーラー2-6はスタンドしやすい</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const SUITS = ['♥','♦','♠','♣'];
+const RANKS = ['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+let playerCards=[], dealerUpCard=null, correct=0, wrong=0;
+
+function cardValue(rank) {
+  if(['J','Q','K'].includes(rank)) return 10;
+  if(rank==='A') return 11;
+  return parseInt(rank);
+}
+
+function handTotal(cards) {
+  let total = cards.reduce((s,c)=>s+cardValue(c.rank),0);
+  let aces = cards.filter(c=>c.rank==='A').length;
+  while(total>21 && aces>0) { total-=10; aces--; }
+  return total;
+}
+
+function isSoft(cards) {
+  const total = cards.reduce((s,c)=>s+cardValue(c.rank),0);
+  const aces = cards.filter(c=>c.rank==='A').length;
+  return total>21 && aces>0 || (aces>0 && total<=21 && total-10>=1);
+}
+
+function isPair(cards) {
+  return cards.length===2 && cards[0].rank===cards[1].rank;
+}
+
+function makeCard() {
+  return { suit: SUITS[Math.floor(Math.random()*4)], rank: RANKS[Math.floor(Math.random()*13)] };
+}
+
+function renderCard(card, container) {
+  const div = document.createElement('div');
+  const isRed = card.suit==='♥'||card.suit==='♦';
+  div.className = `card ${isRed?'card-red':'card-black'}`;
+  div.innerHTML = `<div>${card.rank}</div><div>${card.suit}</div>`;
+  div.setAttribute('aria-label', `${card.rank}${card.suit}`);
+  container.appendChild(div);
+}
+
+// Basic strategy lookup
+function getOptimalAction(playerCards, dealerRank, difficulty) {
+  const total = handTotal(playerCards);
+  const dv = cardValue(dealerRank);
+  const canDouble = difficulty!=='easy';
+  const canSplit = difficulty==='hard';
+
+  // Pairs
+  if(canSplit && isPair(playerCards)) {
+    const r = playerCards[0].rank;
+    if(r==='A'||r==='8') return {action:'split',reason:'A-AとA-8は常にスプリット'};
+    if(r==='10'||r==='J'||r==='Q'||r==='K') return {action:'stand',reason:'10-10はスタンド（20は強い手）'};
+    if(r==='9') return dv===7||dv>=10 ? {action:'stand',reason:'9-9でディーラー7,10,A向けはスタンド'} : {action:'split',reason:'9-9はスプリット（ディーラー2-6,8-9向け）'};
+    if(r==='7') return dv<=7 ? {action:'split',reason:'7-7はディーラー2-7向けスプリット'} : {action:'hit',reason:'7-7でディーラー8以上はヒット'};
+    if(r==='6') return dv<=6 ? {action:'split',reason:'6-6はディーラー2-6向けスプリット'} : {action:'hit',reason:'6-6でディーラー7以上はヒット'};
+    if(r==='4') return (dv===5||dv===6) ? {action:'split',reason:'4-4はディーラー5-6向けスプリット'} : {action:'hit',reason:'4-4でヒット'};
+    if(r==='3'||r==='2') return dv<=7 ? {action:'split',reason:`${r}-${r}はディーラー2-7向けスプリット`} : {action:'hit',reason:`${r}-${r}でヒット`};
+  }
+
+  // Soft hands
+  if(isSoft(playerCards) || playerCards.some(c=>c.rank==='A')) {
+    const softTotal = total;
+    if(softTotal>=19) return {action:'stand',reason:`ソフト${softTotal}はスタンド`};
+    if(softTotal===18) {
+      if(dv<=8) return {action:'stand',reason:'ソフト18はディーラー2-8向けスタンド'};
+      return {action:'hit',reason:'ソフト18でディーラー9以上はヒット'};
+    }
+    if(softTotal<=17) {
+      if(canDouble && softTotal>=15 && dv>=4&&dv<=6) return {action:'double',reason:`ソフト${softTotal}でディーラー4-6向けダブル`};
+      return {action:'hit',reason:`ソフト${softTotal}はヒット`};
+    }
+  }
+
+  // Hard hands
+  if(total>=17) return {action:'stand',reason:`ハード${total}はスタンド（17以上は原則スタンド）`};
+  if(total>=13 && dv<=6) return {action:'stand',reason:`ハード${total}でディーラー${dealerRank}はスタンド（ディーラーバスト期待）`};
+  if(total===12 && dv>=4&&dv<=6) return {action:'stand',reason:'ハード12でディーラー4-6はスタンド'};
+  if(total===11 && canDouble) return {action:'double',reason:'ハード11は常にダブルダウン推奨'};
+  if(total===10 && canDouble && dv<=9) return {action:'double',reason:'ハード10でディーラー2-9はダブルダウン'};
+  if(total===9 && canDouble && dv>=3&&dv<=6) return {action:'double',reason:'ハード9でディーラー3-6はダブルダウン'};
+  return {action:'hit',reason:`ハード${total}はヒット`};
+}
+
+function newRound() {
+  playerCards = [makeCard(), makeCard()];
+  dealerUpCard = makeCard();
+
+  const pEl = document.getElementById('playerCards');
+  const dEl = document.getElementById('dealerCards');
+  pEl.innerHTML=''; dEl.innerHTML='';
+
+  renderCard(dealerUpCard, dEl);
+  playerCards.forEach(c=>renderCard(c,pEl));
+  document.getElementById('playerTotal').textContent = handTotal(playerCards);
+
+  const diff = document.getElementById('difficulty').value;
+  const optimal = getOptimalAction(playerCards, dealerUpCard.rank, diff);
+
+  // Show/hide buttons based on difficulty
+  const splitBtn = document.querySelector('[data-action="split"]');
+  const doubleBtn = document.querySelector('[data-action="double"]');
+  splitBtn.classList.toggle('hidden', diff!=='hard');
+  doubleBtn.classList.toggle('hidden', diff==='easy');
+
+  document.getElementById('resultArea').classList.add('hidden');
+  document.getElementById('actionArea').classList.remove('hidden');
+
+  document.querySelectorAll('.action-btn').forEach(btn => {
+    btn.onclick = () => checkAction(btn.dataset.action, optimal);
+  });
+}
+
+function checkAction(chosen, optimal) {
+  document.getElementById('actionArea').classList.add('hidden');
+  document.getElementById('resultArea').classList.remove('hidden');
+  const isCorrect = chosen === optimal.action;
+  if(isCorrect) correct++; else wrong++;
+  document.getElementById('correct').textContent = correct;
+  document.getElementById('wrong').textContent = wrong;
+  const total = correct+wrong;
+  document.getElementById('accuracy').textContent = total ? Math.round(correct/total*100)+'%' : '-';
+
+  const msgEl = document.getElementById('resultMsg');
+  msgEl.textContent = isCorrect ? '✅ 正解！' : `❌ 不正解（正解: ${optimal.action.toUpperCase()}）`;
+  msgEl.className = `text-xl font-bold text-center mb-2 ${isCorrect?'text-green-300':'text-red-300'}`;
+  document.getElementById('strategyExplain').textContent = optimal.reason;
+}
+
+document.getElementById('nextBtn').addEventListener('click', newRound);
+newRound();
+</script>
+</body>
+</html>
